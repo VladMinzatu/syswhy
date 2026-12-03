@@ -22,21 +22,20 @@ still to be designed.
 ## Architecture (hexagonal)
 
 ```
-cmd/syswhy/        wiring only: build adapters, inject into app, start TUI
+cmd/syswhy/        wiring only: build adapters, inject into TUI, start it
 internal/domain/   pure types and logic; no IG, TUI, or OS imports
-internal/app/      use cases; defines ports (interfaces) it needs
 internal/adapters/ implementations of ports (e.g. one per backend) and
                    driving adapters (tui/)
 ```
 
-- Dependencies point inward: adapters -> app -> domain. Never the reverse.
-- Ports are defined by the consumer (in `app`), kept small.
+- Dependencies point inward: adapters -> domain. Never the reverse.
+- Ports are defined by the consumer, kept small.
 - Every port gets a fake for tests.
 
 ## Tests
 
 - Everything testable gets tests, written alongside the code in the same phase.
-- domain/app: plain unit tests using fakes.
+- domain: plain unit tests.
 - TUI: test the Bubble Tea model's `Update`/`View` directly.
 - Adapters touching the kernel/host: integration tests run in the privileged
   container.

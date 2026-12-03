@@ -8,7 +8,6 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 
-	"github.com/VladMinzatu/syswhy/internal/app"
 	"github.com/VladMinzatu/syswhy/internal/domain"
 )
 
@@ -17,6 +16,12 @@ const (
 	defaultHeight = 24  // until the first WindowSizeMsg
 	chromeLines   = 5   // title, blank, column header, blank, footer
 )
+
+// ExecTracer streams process executions on the host. TraceExec calls emit
+// for each event until ctx is done or tracing fails.
+type ExecTracer interface {
+	TraceExec(ctx context.Context, emit func(domain.ExecEvent)) error
+}
 
 // execMsg delivers one event; traceDoneMsg reports that tracing stopped.
 type (
@@ -27,7 +32,7 @@ type (
 // Model is the root Bubble Tea model: a live list of exec events.
 type Model struct {
 	ctx    context.Context
-	tracer app.ExecTracer
+	tracer ExecTracer
 	events chan domain.ExecEvent // tracer -> UI
 
 	recent  []domain.ExecEvent
@@ -39,7 +44,7 @@ type Model struct {
 }
 
 // New returns the root model. Tracing runs until ctx is done.
-func New(ctx context.Context, tracer app.ExecTracer) Model {
+func New(ctx context.Context, tracer ExecTracer) Model {
 	return Model{
 		ctx:    ctx,
 		tracer: tracer,
