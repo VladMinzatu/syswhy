@@ -1,4 +1,5 @@
 IMAGE ?= syswhy:dev
+IT_IMAGE ?= syswhy:integration
 
 # What eBPF diagnostics need from the host.
 RUN_FLAGS = --privileged --pid=host \
@@ -6,10 +7,15 @@ RUN_FLAGS = --privileged --pid=host \
 	-v /sys/kernel/debug:/sys/kernel/debug \
 	-v /sys/kernel/tracing:/sys/kernel/tracing
 
-.PHONY: test build run
+.PHONY: test test-integration build run
 
 test:
 	docker build --target test --output type=cacheonly .
+
+# Runs against the real kernel, as `make run` would. Pulls gadgets from ghcr.io.
+test-integration:
+	docker build --target integration -t $(IT_IMAGE) .
+	docker run --rm $(RUN_FLAGS) $(IT_IMAGE)
 
 build:
 	docker build --target runtime -t $(IMAGE) .
