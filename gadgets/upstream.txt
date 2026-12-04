@@ -1,0 +1,4 @@
+# Inspektor Gadget gadgets embedded in syswhy: <name>@<digest>, one per line.
+# Pulled as ghcr.io/inspektor-gadget/gadget/<name>:<IG version from go.mod>;
+# the build fails if the digest differs or the signature doesn't verify.
+trace_exec@sha256:0b93fc443458af45fffe2ad8f5ffa592361459d033f46cdfb2dc57a7949d4f35

@@ -71,15 +71,15 @@ func TestDecoderRequiresFields(t *testing.T) {
 	}
 }
 
-func TestImageTagMatchesModule(t *testing.T) {
+func TestGadgetVersionMatchesModule(t *testing.T) {
 	info, ok := debug.ReadBuildInfo()
 	if !ok {
 		t.Fatal("no build info")
 	}
 	for _, dep := range info.Deps {
 		if dep.Path == "github.com/inspektor-gadget/inspektor-gadget" {
-			if !strings.HasSuffix(traceExecImage, ":"+dep.Version) {
-				t.Fatalf("%s does not match IG module version %s", traceExecImage, dep.Version)
+			if igVersion != dep.Version {
+				t.Fatalf("igVersion %s does not match IG module version %s", igVersion, dep.Version)
 			}
 			return
 		}
