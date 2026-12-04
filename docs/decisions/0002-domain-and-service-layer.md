@@ -42,6 +42,13 @@ backends (bpftrace, built-in modules) won't produce IG's types.
 - **One IG `ContainerCollection` per process**, shared by the discovery
   adapter and the localmanager operator (`localmanager.NewLocalManager(cc,
   tc)`), so what the TUI lists and what gadgets target can't diverge.
+- **Scopes in the IG adapter.** Container scope runs IG's localmanager on
+  the shared collections, which filters in eBPF by the containers' mount
+  namespaces; it selects by runtime container name, so the adapter maps IDs
+  to names. Host scope runs without localmanager: in library mode
+  (`NewLocalManager`) its host mode attaches a nil container and deadlocks
+  (IG v0.58.1). Either way, the adapter attributes events to containers
+  itself, by looking up the event's mount namespace in the collection.
 - **Layout.** Front ends live under `cmd/` (the TUI in `cmd/syswhy/tui`);
   `internal/adapters` holds only implementations of domain ports. Fakes for
   ports live next to them (`internal/domain/service/servicetest`).
@@ -53,6 +60,8 @@ backends (bpftrace, built-in modules) won't produce IG's types.
 - Sessions never block on slow consumers: they keep the newest events in a
   bounded buffer, and consumers ask for the latest snapshot after a change.
   A slow consumer sees fewer intermediate states, not stale ones.
+- Attribution by mount namespace misses a container's first events if they
+  arrive before the collection has added it.
 - Container discovery needs the runtime socket and host root mounted into
   the syswhy container (IG resolves socket paths under its host root). This
   is a requirement on any host, not an OrbStack limitation.

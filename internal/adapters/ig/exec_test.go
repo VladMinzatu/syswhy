@@ -3,6 +3,7 @@ package ig
 import (
 	"context"
 	"io"
+	"maps"
 	"runtime/debug"
 	"strings"
 	"testing"
@@ -26,6 +27,7 @@ func execSource(t *testing.T, skip string) datasource.DataSource {
 		"proc.pid":      api.Kind_Uint32,
 		"proc.comm":     api.Kind_CString,
 		"args":          api.Kind_CString,
+		"proc.mntns_id": api.Kind_Uint64,
 	}
 	for name, kind := range fields {
 		if name == skip {
@@ -39,43 +41,69 @@ func execSource(t *testing.T, skip string) datasource.DataSource {
 }
 
 func TestDecodeExec(t *testing.T) {
-	ds := execSource(t, "")
-	p, err := ds.NewPacketSingle()
-	if err != nil {
-		t.Fatal(err)
-	}
-	const bootNs = 5_000_000_000
-	for _, err := range []error{
-		ds.GetField("timestamp_raw").PutUint64(p, bootNs),
-		ds.GetField("proc.pid").PutUint32(p, 42),
-		ds.GetField("proc.comm").PutString(p, "ls"),
-		ds.GetField("args").PutString(p, "ls -l /tmp"),
-	} {
-		if err != nil {
-			t.Fatal(err)
+	const bootNs, mntns = 5_000_000_000, 4026532000
+	web := model.ContainerID("0123456789abcdef")
+	byMntns := func(n uint64) *model.ContainerID {
+		if n == mntns {
+			return &web
 		}
+		return nil
 	}
+	tests := []struct {
+		name        string
+		containerOf containerOf
+		want        *model.ContainerID
+	}{
+		{"in a container", byMntns, &web},
+		{"on the host", func(uint64) *model.ContainerID { return nil }, nil},
+		{"without container collections", nil, nil},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			ds := execSource(t, "")
+			p, err := ds.NewPacketSingle()
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, err := range []error{
+				ds.GetField("timestamp_raw").PutUint64(p, bootNs),
+				ds.GetField("proc.pid").PutUint32(p, 42),
+				ds.GetField("proc.comm").PutString(p, "ls"),
+				ds.GetField("args").PutString(p, "ls -l /tmp"),
+				ds.GetField("proc.mntns_id").PutUint64(p, mntns),
+			} {
+				if err != nil {
+					t.Fatal(err)
+				}
+			}
 
-	dec, err := newExecDecoder(ds)
-	if err != nil {
-		t.Fatal(err)
-	}
-	got, err := dec.decode(p)
-	if err != nil {
-		t.Fatal(err)
-	}
-	want := model.Event{
-		Tool:   model.ExecTool,
-		Origin: model.Origin{Time: wallTime(bootNs), PID: 42, Comm: "ls"},
-		Data:   model.ExecData{Args: "ls -l /tmp"},
-	}
-	if got != want {
-		t.Errorf("got %+v, want %+v", got, want)
+			dec, err := newExecDecoder(ds, tt.containerOf)
+			if err != nil {
+				t.Fatal(err)
+			}
+			got, err := dec.decode(p)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if (got.Origin.Container == nil) != (tt.want == nil) ||
+				(tt.want != nil && *got.Origin.Container != *tt.want) {
+				t.Errorf("container = %v, want %v", got.Origin.Container, tt.want)
+			}
+			got.Origin.Container = nil
+			want := model.Event{
+				Tool:   model.ExecTool,
+				Origin: model.Origin{Time: wallTime(bootNs), PID: 42, Comm: "ls"},
+				Data:   model.ExecData{Args: "ls -l /tmp"},
+			}
+			if got != want {
+				t.Errorf("got %+v, want %+v", got, want)
+			}
+		})
 	}
 }
 
 func TestDecoderRequiresFields(t *testing.T) {
-	_, err := newExecDecoder(execSource(t, "args"))
+	_, err := newExecDecoder(execSource(t, "args"), nil)
 	if err == nil || !strings.Contains(err.Error(), `"args"`) {
 		t.Fatalf("expected an error naming the missing field, got %v", err)
 	}
@@ -89,14 +117,49 @@ func TestWallTimeIsAfterBoot(t *testing.T) {
 	}
 }
 
-func TestBackendRejectsContainerScopeAndUnknownTool(t *testing.T) {
-	tr := New(io.Discard)
-	ctx := context.Background()
-	if err := tr.Run(ctx, model.ExecTool, model.Scope{Containers: []model.ContainerID{"c"}}, nil); err == nil {
-		t.Error("expected an error for a container scope")
-	}
-	if err := tr.Run(ctx, "nope", model.HostScope(), nil); err == nil {
+func TestBackendRejectsUnknownTool(t *testing.T) {
+	tr := New(io.Discard, NewCollections())
+	if err := tr.Run(context.Background(), "nope", model.HostScope(), nil); err == nil {
 		t.Error("expected an error for an unknown tool")
+	}
+}
+
+func TestContainerParams(t *testing.T) {
+	names := map[model.ContainerID]string{"aaa": "web", "bbb": "db", "nameless": ""}
+	lookup := func(id model.ContainerID) (string, bool) {
+		n, ok := names[id]
+		return n, ok
+	}
+	tests := []struct {
+		name  string
+		scope model.Scope
+		want  api.ParamValues // nil: expect an error
+	}{
+		{"host", model.HostScope(), nil},
+		{"one container", model.Scope{Containers: []model.ContainerID{"aaa"}},
+			api.ParamValues{"operator.LocalManager.containername": "web"}},
+		{"containers", model.Scope{Containers: []model.ContainerID{"aaa", "bbb"}},
+			api.ParamValues{"operator.LocalManager.containername": "web,db"}},
+		{"unknown container", model.Scope{Containers: []model.ContainerID{"aaa", "zzz"}}, nil},
+		{"container without name", model.Scope{Containers: []model.ContainerID{"nameless"}}, nil},
+		{"invalid scope", model.Scope{}, nil},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got, err := containerParams(tt.scope, lookup)
+			if tt.want == nil {
+				if err == nil {
+					t.Fatalf("expected an error, got %v", got)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !maps.Equal(got, tt.want) {
+				t.Errorf("got %v, want %v", got, tt.want)
+			}
+		})
 	}
 }
 

@@ -74,8 +74,9 @@ func TestIntegrationContainers(t *testing.T) {
 	prefix := fmt.Sprintf("syswhy-it-%d", time.Now().UnixNano())
 	existing := runContainer(t, ctx, cli, prefix+"-existing")
 
-	src := NewContainers()
-	defer src.Close()
+	collections := NewCollections()
+	defer collections.Close()
+	src := NewContainers(collections)
 	changes := make(chan model.ContainerChange, 64)
 	done := make(chan error, 1)
 	go func() {

@@ -2,93 +2,27 @@ package ig
 
 import (
 	"context"
-	"errors"
-	"fmt"
-	"os"
-	"path/filepath"
 	"sync"
 	"time"
 
-	"github.com/cilium/ebpf/rlimit"
-
 	containercollection "github.com/inspektor-gadget/inspektor-gadget/pkg/container-collection"
-	runtimeclient "github.com/inspektor-gadget/inspektor-gadget/pkg/container-utils/runtime-client"
-	containerutilstypes "github.com/inspektor-gadget/inspektor-gadget/pkg/container-utils/types"
-	igtypes "github.com/inspektor-gadget/inspektor-gadget/pkg/types"
-	"github.com/inspektor-gadget/inspektor-gadget/pkg/utils/host"
 
 	"github.com/VladMinzatu/syswhy/internal/domain/model"
 )
 
-// Containers discovers the host's Docker containers through IG's container
-// collection (service.ContainerSource). Existing containers come from the
-// Docker API; new ones are detected by watching the OCI runtime (runc) with
-// fanotify, which needs CAP_SYS_ADMIN and the host's root at HOST_ROOT.
-//
-// The collection is created on first use and shared by every Watch, so that
-// gadgets can later target the same containers the UI lists.
+// Containers reports the host's Docker containers from IG's container
+// collection (service.ContainerSource).
 type Containers struct {
-	once sync.Once
-	cc   containercollection.ContainerCollection
-	err  error
+	collections *Collections
 }
 
-// NewContainers returns a container source. Call Close when done.
-func NewContainers() *Containers { return &Containers{} }
-
-func (c *Containers) init() error {
-	c.once.Do(func() { c.err = c.initialize() })
-	return c.err
-}
-
-func (c *Containers) initialize() error {
-	if err := host.Init(host.Config{}); err != nil {
-		return fmt.Errorf("initializing IG host access: %w", err)
-	}
-	if err := rlimit.RemoveMemlock(); err != nil {
-		return fmt.Errorf("removing memlock rlimit: %w", err)
-	}
-	socket := filepath.Join(host.HostRoot, runtimeclient.DockerDefaultSocketPath)
-	if _, err := os.Stat(socket); err != nil {
-		return fmt.Errorf("docker socket: %w", err)
-	}
-	runtimes := []*containerutilstypes.RuntimeConfig{{Name: igtypes.RuntimeNameDocker, SocketPath: socket}}
-
-	// The options localmanager uses, minus Kubernetes and the tracer
-	// collection (added when gadgets target containers).
-	err := c.cc.Initialize(
-		containercollection.WithPubSub(),
-		containercollection.WithOCIConfigEnrichment(),
-		containercollection.WithCgroupEnrichment(),
-		containercollection.WithLinuxNamespaceEnrichment(),
-		containercollection.WithMultipleContainerRuntimesEnrichment(runtimes),
-		containercollection.WithProcEnrichment(),
-		containercollection.WithContainerFanotifyEbpf(),
-	)
-	if err != nil {
-		return fmt.Errorf("initializing container collection: %w", err)
-	}
-	return nil
-}
-
-var errClosed = errors.New("container source closed")
-
-// Close releases the collection, if it was created. Watch fails afterwards.
-func (c *Containers) Close() {
-	created := false
-	c.once.Do(func() { c.err = errClosed })
-	if c.err == nil {
-		created = true
-		c.err = errClosed
-	}
-	if created {
-		c.cc.Close()
-	}
-}
+// NewContainers returns a container source over collections.
+func NewContainers(c *Collections) *Containers { return &Containers{collections: c} }
 
 // Watch reports existing containers, then changes, until ctx is done.
 func (c *Containers) Watch(ctx context.Context, fn func(model.ContainerChange)) error {
-	if err := c.init(); err != nil {
+	cc, _, err := c.collections.get()
+	if err != nil {
 		return err
 	}
 	// IG publishes each event on its own goroutine and waits for subscribers
@@ -96,7 +30,7 @@ func (c *Containers) Watch(ctx context.Context, fn func(model.ContainerChange)) 
 	// without blocking container start.
 	var q queue[model.ContainerChange]
 	key := new(byte)
-	existing := c.cc.Subscribe(key, containercollection.ContainerSelector{}, func(ev containercollection.PubSubEvent) {
+	existing := cc.Subscribe(key, containercollection.ContainerSelector{}, func(ev containercollection.PubSubEvent) {
 		switch ev.Type {
 		case containercollection.EventTypeAddContainer:
 			q.push(model.ContainerChange{Container: toContainer(ev.Container)})
@@ -104,7 +38,7 @@ func (c *Containers) Watch(ctx context.Context, fn func(model.ContainerChange)) 
 			q.push(model.ContainerChange{Container: toContainer(ev.Container), Removed: true})
 		}
 	})
-	defer c.cc.Unsubscribe(key)
+	defer cc.Unsubscribe(key)
 
 	for _, ct := range existing {
 		fn(model.ContainerChange{Container: toContainer(ct)})

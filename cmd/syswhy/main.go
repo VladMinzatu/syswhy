@@ -25,10 +25,11 @@ func run() error {
 	defer cancel()
 
 	// IG's logs would garble the TUI; errors reach the UI anyway.
-	tracer := ig.New(io.Discard)
-	containers := ig.NewContainers()
-	defer containers.Close()
-	svc, err := service.New(containers, tracer)
+	// Container discovery and gadgets share IG's collections, so gadgets can
+	// target the containers the UI lists.
+	collections := ig.NewCollections()
+	defer collections.Close()
+	svc, err := service.New(ig.NewContainers(collections), ig.New(io.Discard, collections))
 	if err != nil {
 		return err
 	}
