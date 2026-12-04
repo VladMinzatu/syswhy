@@ -10,6 +10,8 @@ import (
 	"github.com/VladMinzatu/syswhy/internal/domain/service/servicetest"
 )
 
+var noContainers = &servicetest.ContainerSource{}
+
 var execTool = model.Tool{ID: model.ExecTool, Title: "exec", Backend: "fake"}
 
 func pids(events ...int) []model.Event {
@@ -21,7 +23,7 @@ func pids(events ...int) []model.Event {
 }
 
 // await calls Next until done(snapshot) holds, failing after a timeout.
-func await(t *testing.T, s *Session, done func(Snapshot) bool) Snapshot {
+func await(t *testing.T, s *Session, done func(SessionSnapshot) bool) SessionSnapshot {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
@@ -40,7 +42,7 @@ func await(t *testing.T, s *Session, done func(Snapshot) bool) Snapshot {
 
 func start(t *testing.T, b *servicetest.Backend) *Session {
 	t.Helper()
-	svc, err := New(b)
+	svc, err := New(noContainers, b)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -56,14 +58,14 @@ func start(t *testing.T, b *servicetest.Backend) *Session {
 func TestNewRejectsDuplicateTools(t *testing.T) {
 	a := &servicetest.Backend{ToolList: []model.Tool{execTool}}
 	b := &servicetest.Backend{ToolList: []model.Tool{execTool}}
-	if _, err := New(a, b); err == nil {
+	if _, err := New(noContainers, a, b); err == nil {
 		t.Fatal("expected an error for a tool provided twice")
 	}
 }
 
 func TestToolsListsAllBackends(t *testing.T) {
 	other := model.Tool{ID: "open"}
-	svc, err := New(&servicetest.Backend{ToolList: []model.Tool{execTool}}, &servicetest.Backend{ToolList: []model.Tool{other}})
+	svc, err := New(noContainers, &servicetest.Backend{ToolList: []model.Tool{execTool}}, &servicetest.Backend{ToolList: []model.Tool{other}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -74,7 +76,7 @@ func TestToolsListsAllBackends(t *testing.T) {
 }
 
 func TestStartRejectsUnknownToolAndBadScope(t *testing.T) {
-	svc, err := New(&servicetest.Backend{ToolList: []model.Tool{execTool}})
+	svc, err := New(noContainers, &servicetest.Backend{ToolList: []model.Tool{execTool}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -89,7 +91,7 @@ func TestStartRejectsUnknownToolAndBadScope(t *testing.T) {
 
 func TestSessionCollectsEventsStampedWithTool(t *testing.T) {
 	s := start(t, &servicetest.Backend{ToolList: []model.Tool{execTool}, Events: pids(1, 2, 3)})
-	snap := await(t, s, func(s Snapshot) bool { return s.Total == 3 })
+	snap := await(t, s, func(s SessionSnapshot) bool { return s.Total == 3 })
 	if snap.State != Running {
 		t.Errorf("state = %v, want running", snap.State)
 	}
@@ -103,7 +105,7 @@ func TestSessionCollectsEventsStampedWithTool(t *testing.T) {
 func TestSessionKeepsNewestEvents(t *testing.T) {
 	b := &servicetest.Backend{Events: pids(1, 2, 3, 4, 5), Err: errors.New("done")}
 	s := startSession(context.Background(), b, execTool, model.HostScope(), 3)
-	snap := await(t, s, func(s Snapshot) bool { return s.State != Running })
+	snap := await(t, s, func(s SessionSnapshot) bool { return s.State != Running })
 	if snap.Total != 5 {
 		t.Errorf("Total = %d, want 5", snap.Total)
 	}
@@ -119,7 +121,7 @@ func TestSessionKeepsNewestEvents(t *testing.T) {
 func TestSessionFailsWithBackendError(t *testing.T) {
 	boom := errors.New("no debugfs")
 	s := start(t, &servicetest.Backend{ToolList: []model.Tool{execTool}, Err: boom})
-	snap := await(t, s, func(s Snapshot) bool { return s.State != Running })
+	snap := await(t, s, func(s SessionSnapshot) bool { return s.State != Running })
 	if snap.State != Failed || !errors.Is(snap.Err, boom) {
 		t.Errorf("got %v / %v, want failed / %v", snap.State, snap.Err, boom)
 	}
@@ -128,7 +130,7 @@ func TestSessionFailsWithBackendError(t *testing.T) {
 func TestStopEndsSessionCleanly(t *testing.T) {
 	s := start(t, &servicetest.Backend{ToolList: []model.Tool{execTool}})
 	s.Stop()
-	snap := await(t, s, func(s Snapshot) bool { return s.State != Running })
+	snap := await(t, s, func(s SessionSnapshot) bool { return s.State != Running })
 	if snap.State != Stopped || snap.Err != nil {
 		t.Errorf("got %v / %v, want stopped / nil", snap.State, snap.Err)
 	}

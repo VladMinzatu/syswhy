@@ -5,8 +5,9 @@ TUI cockpit for observability on a single Linux node: it manages observability
 modules) and shows what eBPF programs are loaded. Primarily an integration
 project; our own modules may come later. Go + Bubble Tea.
 
-Current state: one backend (IG, embedded gadgets) running `trace_exec`
-host-wide into the TUI. Domain and service layer: see docs/decisions/0002.
+Current state: the TUI lists the node's Docker containers (IG container
+collection) and shows `trace_exec` host-wide (IG, embedded gadgets). Domain
+and service layer: see docs/decisions/0002.
 
 ## Working agreement
 

@@ -37,7 +37,8 @@ backends (bpftrace, built-in modules) won't produce IG's types.
   on a scope, with state, a bounded event buffer and change notification),
   and later the live container list. It defines the ports it consumes:
   - `Backend`: lists its tools and runs one on a scope, emitting events.
-  - `ContainerSource` (with discovery): a snapshot, then added/removed.
+  - `ContainerSource`: existing containers, then `ContainerChange`s
+    (added/removed; a model type, so fakes needn't import the service).
 - **One IG `ContainerCollection` per process**, shared by the discovery
   adapter and the localmanager operator (`localmanager.NewLocalManager(cc,
   tc)`), so what the TUI lists and what gadgets target can't diverge.

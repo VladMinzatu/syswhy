@@ -22,10 +22,12 @@ type Backend interface {
 // keepEvents is how many of the newest events a session keeps.
 const keepEvents = 500
 
-// Service routes tool runs to the backend providing each tool.
+// Service runs tools through the backend providing each, and watches the
+// node's containers.
 type Service struct {
-	tools []model.Tool
-	byID  map[model.ToolID]entry
+	containers ContainerSource
+	tools      []model.Tool
+	byID       map[model.ToolID]entry
 }
 
 type entry struct {
@@ -33,9 +35,10 @@ type entry struct {
 	backend Backend
 }
 
-// New returns a service over backends. Tool IDs must be unique across them.
-func New(backends ...Backend) (*Service, error) {
-	s := &Service{byID: make(map[model.ToolID]entry)}
+// New returns a service over a container source and backends. Tool IDs
+// must be unique across backends.
+func New(containers ContainerSource, backends ...Backend) (*Service, error) {
+	s := &Service{containers: containers, byID: make(map[model.ToolID]entry)}
 	for _, b := range backends {
 		for _, t := range b.Tools() {
 			if _, dup := s.byID[t.ID]; dup {
@@ -64,4 +67,10 @@ func (s *Service) Start(ctx context.Context, tool model.ToolID, scope model.Scop
 		return nil, err
 	}
 	return startSession(ctx, e.backend, e.tool, scope, keepEvents), nil
+}
+
+// WatchContainers starts following the node's containers, until ctx is done
+// or the source fails.
+func (s *Service) WatchContainers(ctx context.Context) *ContainerList {
+	return watchContainers(ctx, s.containers)
 }

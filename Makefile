@@ -1,8 +1,11 @@
 IMAGE ?= syswhy:dev
 IT_IMAGE ?= syswhy:integration
 
-# What eBPF diagnostics need from the host.
+# What eBPF diagnostics need from the host. The host's root at HOST_ROOT
+# gives IG the container runtime's socket and binaries, as IG documents for
+# running in a container.
 RUN_FLAGS = --privileged --pid=host \
+	-v /:/host -e HOST_ROOT=/host \
 	-v /sys/fs/bpf:/sys/fs/bpf \
 	-v /sys/kernel/debug:/sys/kernel/debug \
 	-v /sys/kernel/tracing:/sys/kernel/tracing

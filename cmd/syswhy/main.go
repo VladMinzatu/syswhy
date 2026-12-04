@@ -24,8 +24,11 @@ func run() error {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 
-	// IG's logs would garble the TUI; tool errors reach the UI anyway.
-	svc, err := service.New(ig.New(io.Discard))
+	// IG's logs would garble the TUI; errors reach the UI anyway.
+	tracer := ig.New(io.Discard)
+	containers := ig.NewContainers()
+	defer containers.Close()
+	svc, err := service.New(containers, tracer)
 	if err != nil {
 		return err
 	}
