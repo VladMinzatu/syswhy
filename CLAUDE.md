@@ -5,8 +5,8 @@ TUI cockpit for observability on a single Linux node: it manages observability
 modules) and shows what eBPF programs are loaded. Primarily an integration
 project; our own modules may come later. Go + Bubble Tea.
 
-Current state: a bare TUI shell with no backends; domain and abstractions are
-still to be designed.
+Current state: one backend (IG, embedded gadgets) running `trace_exec`
+host-wide into the TUI. Domain and service layer: see docs/decisions/0002.
 
 ## Working agreement
 
@@ -19,16 +19,24 @@ still to be designed.
 - The process is deliberately minimal and evolves. Propose changes to this file
   when something causes friction, rather than adding process up front.
 
-## Architecture (hexagonal)
+## Architecture (hexagonal, DDD-style)
 
 ```
-cmd/syswhy/        wiring only: build adapters, inject into TUI, start it
-internal/domain/   pure types and logic; no IG, TUI, or OS imports
-internal/adapters/ implementations of ports (e.g. one per backend) and
-                   driving adapters (tui/)
+cmd/syswhy/               wiring only: build adapters and the service, start
+                          the TUI
+cmd/syswhy/tui/           Bubble Tea front end; drives domain/service
+internal/domain/model/    domain types and logic; pure
+internal/domain/service/  domain services: sessions, state, concurrency;
+                          defines the ports (e.g. Backend) and fakes for
+                          them (servicetest/)
+internal/adapters/        implementations of domain ports only (e.g. ig/);
+                          no front ends
 ```
 
-- Dependencies point inward: adapters -> domain. Never the reverse.
+- Dependencies point inward: cmd -> adapters -> domain/service ->
+  domain/model. Never the reverse.
+- `internal/domain` imports no IG, TUI, or OS packages.
+- IG types stay inside `internal/adapters/ig` (see docs/decisions/0002).
 - Ports are defined by the consumer, kept small.
 - Every port gets a fake for tests.
 

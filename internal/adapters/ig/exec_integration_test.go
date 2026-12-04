@@ -11,10 +11,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/VladMinzatu/syswhy/internal/domain"
+	"github.com/VladMinzatu/syswhy/internal/domain/model"
 )
 
-// TestIntegrationTraceExec runs trace_exec against the real kernel and
+// TestIntegrationTraceExec runs the exec tool against the real kernel and
 // expects to observe an exec of ours. It matches on args rather than PID,
 // which may differ under nested PID namespaces (see CLAUDE.md).
 func TestIntegrationTraceExec(t *testing.T) {
@@ -22,11 +22,12 @@ func TestIntegrationTraceExec(t *testing.T) {
 	defer cancel()
 
 	marker := fmt.Sprintf("syswhy-marker-%d", time.Now().UnixNano())
-	seen := make(chan domain.ExecEvent, 1)
+	start := time.Now()
+	seen := make(chan model.Event, 1)
 	done := make(chan error, 1)
 	go func() {
-		done <- New(os.Stderr).TraceExec(ctx, func(e domain.ExecEvent) {
-			if strings.Contains(e.Args, marker) {
+		done <- New(os.Stderr).Run(ctx, model.ExecTool, model.HostScope(), func(e model.Event) {
+			if d, ok := e.Data.(model.ExecData); ok && strings.Contains(d.Args, marker) {
 				select {
 				case seen <- e:
 				default:
@@ -42,6 +43,10 @@ func TestIntegrationTraceExec(t *testing.T) {
 		select {
 		case e := <-seen:
 			t.Logf("observed %+v", e)
+			// The kernel timestamp, converted to wall time, falls within the test.
+			if e.Origin.Time.Before(start.Add(-time.Second)) || e.Origin.Time.After(time.Now().Add(time.Second)) {
+				t.Errorf("event time %v outside the test's run (started %v)", e.Origin.Time, start)
+			}
 			cancel()
 			if err := <-done; err != nil {
 				t.Fatalf("tracing ended with error: %v", err)

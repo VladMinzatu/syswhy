@@ -8,18 +8,27 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 
+	"github.com/VladMinzatu/syswhy/cmd/syswhy/tui"
 	"github.com/VladMinzatu/syswhy/internal/adapters/ig"
-	"github.com/VladMinzatu/syswhy/internal/adapters/tui"
+	"github.com/VladMinzatu/syswhy/internal/domain/service"
 )
 
 func main() {
-	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
-
-	// IG's logs would garble the TUI; tracing errors reach the UI anyway.
-	tracer := ig.New(io.Discard)
-	if _, err := tea.NewProgram(tui.New(ctx, tracer)).Run(); err != nil {
+	if err := run(); err != nil {
 		fmt.Fprintln(os.Stderr, "syswhy:", err)
 		os.Exit(1)
 	}
+}
+
+func run() error {
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+
+	// IG's logs would garble the TUI; tool errors reach the UI anyway.
+	svc, err := service.New(ig.New(io.Discard))
+	if err != nil {
+		return err
+	}
+	_, err = tea.NewProgram(tui.New(ctx, svc)).Run()
+	return err
 }
